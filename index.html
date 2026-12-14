@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>足式機器人步態 Legged Robot Gait</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#2d3646;--txt:#e6edf3;--mut:#9aa7b8;--acc:#f0883e;--acc2:#3fb6a8;--bad:#f85149;--good:#3fb950;--warn:#d29922}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+header{padding:20px 16px 8px;max-width:1180px;margin:auto}
+h1{font-size:1.55rem}h1 .en{color:var(--acc);font-size:1rem;display:block;letter-spacing:.04em}
+.sub{color:var(--mut);font-size:.92rem;margin-top:6px;max-width:70ch}
+main{max-width:1180px;margin:auto;padding:12px 16px 24px;display:grid;gap:14px}
+@media(min-width:900px){main{grid-template-columns:320px 1fr}.wide{grid-column:1/-1}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{font-size:1rem;margin-bottom:10px;color:var(--acc)}
+.card h3{font-size:.9rem;margin:12px 0 6px;color:var(--acc2)}
+label{display:block;font-size:.85rem;color:var(--mut);margin:10px 0 2px}
+label b{color:var(--txt);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select{width:100%;padding:9px;border-radius:9px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);font-size:.95rem}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button{flex:1;min-width:84px;padding:10px 8px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:.92rem;cursor:pointer}
+button.primary{background:var(--acc);color:#1a1206;font-weight:700;border-color:var(--acc)}
+button:active{transform:translateY(1px)}
+canvas{width:100%;height:auto;display:block;background:#0a0e14;border:1px solid var(--line);border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat .k{font-size:.74rem;color:var(--mut)}.stat .v{font-size:1.08rem;font-weight:700;font-variant-numeric:tabular-nums}
+.v.good{color:var(--good)}.v.bad{color:var(--bad)}.v.warn{color:var(--warn)}
+.note{font-size:.83rem;color:var(--mut);margin-top:8px}
+.tag{display:inline-block;font-size:.72rem;border:1px solid var(--warn);color:var(--warn);border-radius:99px;padding:0 8px;margin-left:6px;vertical-align:2px}
+table{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+footer{max-width:1180px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.8rem}
+code{color:var(--acc2);font-family:ui-monospace,Menlo,monospace;font-size:.86em}
+.legend{font-size:.8rem;color:var(--mut);margin-top:6px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 10px}
+</style>
+</head>
+<body>
+<header>
+<h1>足式機器人步態<span class="en">LEGGED ROBOT GAIT LAB</span></h1>
+<p class="sub">四足／雙足步態的相位協調（CPG 耦合振盪器）、足端軌跡與兩連桿逆運動學（IK），以及以支撐多邊形與零力矩點（ZMP）判讀靜態穩定裕度。<span class="tag">教學模型</span></p>
+</header>
+<main>
+<section class="card">
+<h2>控制</h2>
+<label for="selGait">步態 Gait</label>
+<select id="selGait">
+<option value="walk">四足行走 Walk（ duty 0.75 ）</option>
+<option value="trot">四足小跑 Trot（對角同步）</option>
+<option value="pace">四足側對步 Pace（同側同步）</option>
+<option value="bound">四足跳躍 Bound（前後同步）</option>
+<option value="bipedWalk">雙足行走 Biped Walk</option>
+<option value="bipedRun">雙足跑步 Biped Run（有騰空期）</option>
+</select>
+<label>步頻 Frequency <b id="vFreq"></b></label>
+<input type="range" id="rngFreq" min="0.2" max="3" step="0.05" value="0.6">
+<label>步長 Stride <b id="vStride"></b></label>
+<input type="range" id="rngStride" min="0.05" max="0.6" step="0.01" value="0.3">
+<label>抬腳高度 Step height <b id="vHeight"></b></label>
+<input type="range" id="rngHeight" min="0.01" max="0.25" step="0.005" value="0.08">
+<label>支撐期比例 Duty factor <b id="vDuty"></b></label>
+<input type="range" id="rngDuty" min="0.25" max="0.9" step="0.01" value="0.75">
+<label>重心側移（朝支撐形心）CoM sway <b id="vSway"></b></label>
+<input type="range" id="rngSway" min="0" max="1" step="0.05" value="0.3">
+<label>CPG 耦合強度 Coupling K <b id="vK"></b></label>
+<input type="range" id="rngK" min="0" max="30" step="0.5" value="8">
+<div class="btnrow">
+<button id="btnPlay" class="primary">⏸ 暫停</button>
+<button id="btnStep">單步 +0.1s</button>
+<button id="btnPerturb">擾動相位</button>
+<button id="btnReset">重置</button>
+</div>
+<p class="note">「擾動相位」會把各腿 CPG 相位打亂，觀察耦合振盪器如何重新鎖定到目標相位差；K=0 時各腿自由漂移、無法協調。</p>
+<h3>判讀方式</h3>
+<p class="note">俯視圖中橘色多邊形為支撐多邊形（著地足端的凸包），十字為 ZMP。ZMP 落在多邊形內且離邊界越遠，靜態穩定裕度越大；trot／bound 只有兩足著地，多邊形退化成線段，屬<b>動態穩定</b>步態，靜態判準必然不通過——這正是難點所在。另注意：重心側移（sway）或步頻拉太高時，質心加速度會讓 ZMP 過衝（overshoot）出界，適度側移才有幫助。</p>
+</section>
+
+<section class="card">
+<h2>俯視圖：支撐多邊形與 ZMP<span class="tag">示意</span></h2>
+<canvas id="cvTop" width="720" height="520"></canvas>
+<p class="legend"><span class="dot" style="background:#3fb950"></span>支撐足<span class="dot" style="background:#f0883e"></span>擺動足<span class="dot" style="background:#58a6ff"></span>質心 CoM 投影<span class="dot" style="background:#f85149"></span>ZMP</p>
+<div class="stats">
+<div class="stat"><div class="k">穩定裕度 Margin</div><div class="v" id="stMargin">–</div></div>
+<div class="stat"><div class="k">著地足數</div><div class="v" id="stFeet">–</div></div>
+<div class="stat"><div class="k">判定</div><div class="v" id="stVerdict">–</div></div>
+<div class="stat"><div class="k">整週期最小裕度</div><div class="v" id="stMinMargin">–</div></div>
+<div class="stat"><div class="k">靜態穩定時間比</div><div class="v" id="stStableFrac">–</div></div>
+<div class="stat"><div class="k">CPG 相位誤差 RMS</div><div class="v" id="stPhaseErr">–</div></div>
+</div>
+</section>
+
+<section class="card">
+<h2>側視圖：足端軌跡 + 兩連桿 IK</h2>
+<canvas id="cvSide" width="720" height="420"></canvas>
+<p class="note">擺動期足端走擺線（cycloid）軌跡、支撐期相對機身線性後移；髖／膝關節角由餘弦定律解析 IK 解出（膝向前彎）。軌跡超出腿長可達範圍時 IK 會夾限並標示。</p>
+<table id="tblLegs"><thead><tr><th>腿</th><th>相位</th><th>狀態</th><th>髖角°</th><th>膝角°</th><th>足端 z (m)</th></tr></thead><tbody></tbody></table>
+</section>
+
+<section class="card">
+<h2>相位圖與穩定裕度（一個步態週期）</h2>
+<canvas id="cvPhase" width="720" height="380"></canvas>
+<p class="note">上：各腿支撐／擺動時序（Hildebrand 圖）。下：裕度隨相位變化，紅線為零——低於零代表 ZMP 已出支撐多邊形。</p>
+</section>
+
+<section class="card wide">
+<h2>模型說明</h2>
+<p class="note"><b>CPG：</b>每腿一個 Hopf 振盪器，<code>ṙ = α(μ−r²)r</code>、<code>φ̇ = 2πf + K·Σ sin(φⱼ−φᵢ−Δᵢⱼ)</code>，Δᵢⱼ 為步態目標相位差，以 RK4 積分。<b>足端軌跡：</b>擺動期擺線 <code>x = L(s − sin2πs/2π)</code>、<code>z = h(1−cos2πs)/2</code>；支撐期 <code>z=0</code> 線性後移，著地／離地速度連續。<b>IK：</b>大腿／小腿各 0.30 m，餘弦定律解析解。<b>ZMP（線性倒立擺近似）：</b><code>p = x<sub>com</sub> − (z<sub>com</sub>/g)·ẍ<sub>com</sub></code>，質心朝支撐足形心側移（sway）並以有限差分求加速度；裕度為 ZMP 到支撐多邊形（凸包）邊界的帶號距離，內正外負，兩足以下退化為到線段／點的負距離。本頁為教學模型：忽略腿部質量、足端打滑、機身姿態動力學與地面柔順性，數值不可直接用於實機控制。</p>
+</section>
+</main>
+<footer>
+<p><b>免責聲明 Disclaimer：</b>本網站為非營利教育用途之教學模型與示意模擬，步態、ZMP 與穩定裕度計算均為簡化近似，不構成機器人設計、控制或安全建議；實機開發請諮詢專業工程人員並進行完整動力學分析與安全測試。</p>
+</footer>
+<script>
+"use strict";
+/* ============ core math (pure, testable) ============ */
+const G=9.81, L1=0.30, L2=0.30;           /* thigh / shank length (m) */
+const BODY={halfLen:0.32,halfWid:0.20,comH:0.42}; /* hip offsets, CoM height */
+const GAITS={
+ walk:      {legs:4,duty:0.75,offsets:[0,0.5,0.25,0.75],names:["LF 左前","RF 右前","LH 左後","RH 右後"]},
+ trot:      {legs:4,duty:0.50,offsets:[0,0.5,0.5,0],    names:["LF 左前","RF 右前","LH 左後","RH 右後"]},
+ pace:      {legs:4,duty:0.50,offsets:[0,0.5,0,0.5],    names:["LF 左前","RF 右前","LH 左後","RH 右後"]},
+ bound:     {legs:4,duty:0.40,offsets:[0,0,0.5,0.5],    names:["LF 左前","RF 右前","LH 左後","RH 右後"]},
+ bipedWalk: {legs:2,duty:0.60,offsets:[0,0.5],          names:["L 左","R 右"]},
+ bipedRun:  {legs:2,duty:0.35,offsets:[0,0.5],          names:["L 左","R 右"]}
+};
+function hipPositions(legs){
+ if(legs===2)return[{x:0,y:BODY.halfWid*0.55},{x:0,y:-BODY.halfWid*0.55}];
+ return[{x:BODY.halfLen,y:BODY.halfWid},{x:BODY.halfLen,y:-BODY.halfWid},
+        {x:-BODY.halfLen,y:BODY.halfWid},{x:-BODY.halfLen,y:-BODY.halfWid}];
+}
+const frac=x=>x-Math.floor(x);
+/* Foot position relative to hip neutral point. phase in [0,1): [0,duty)=stance.
+   Stance: linear from +stride/2 to -stride/2 at z=0 (body moves forward).
+   Swing: cycloid from -stride/2 back to +stride/2, peak height h. */
+function footTrajectory(phase,duty,stride,height){
+ const p=frac(phase);
+ if(p<duty){const s=p/duty;return{x:stride*(0.5-s),z:0,stance:true,s};}
+ const s=(p-duty)/(1-duty);
+ return{x:stride*(-0.5+(s-Math.sin(2*Math.PI*s)/(2*Math.PI))),z:height*(1-Math.cos(2*Math.PI*s))/2,stance:false,s};
+}
+/* Two-link IK in sagittal plane. Target (x,z) rel. hip, z up (foot below => z<0).
+   Angles from straight-down, positive forward. Knee-forward configuration
+   (knee joint ahead of the hip-foot line, like a human/biped leg).
+   Returned `knee` is the flexion angle: 0 = fully straight. */
+function ik2(x,z,l1,l2){
+ l1=l1||L1;l2=l2||L2;
+ let d=Math.hypot(x,z);const dMax=l1+l2,dMin=Math.abs(l1-l2);
+ const reachable=d<=l1+l2&&d>=Math.abs(l1-l2);
+ const dc=Math.max(1e-12,Math.min(Math.max(d,dMin),dMax)),k=d>0?dc/d:1;
+ const tx=x*k,tz=z*k;
+ const cosInterior=(l1*l1+l2*l2-dc*dc)/(2*l1*l2);
+ const knee=Math.PI-Math.acos(Math.min(1,Math.max(-1,cosInterior))); /* flexion */
+ const aTarget=Math.atan2(tx,-tz);                        /* from straight down */
+ const aOff=Math.acos(Math.min(1,Math.max(-1,(l1*l1+dc*dc-l2*l2)/(2*l1*dc))));
+ const hip=aTarget+aOff;                                  /* thigh tilted forward of target line => knee forward */
+ const shank=aTarget-Math.acos(Math.min(1,Math.max(-1,(l2*l2+dc*dc-l1*l1)/(2*l2*dc))));
+ return{hip,knee,shank,reachable,
+   kneePos:{x:l1*Math.sin(hip),z:-l1*Math.cos(hip)}};
+}
+function fk2(hip,shank,l1,l2){l1=l1||L1;l2=l2||L2;
+ return{x:l1*Math.sin(hip)+l2*Math.sin(shank),z:-l1*Math.cos(hip)-l2*Math.cos(shank)};}
+/* Andrew monotone chain convex hull, CCW, no duplicate last point. */
+function convexHull(pts){
+ const P=pts.slice().sort((a,b)=>a.x-b.x||a.y-b.y);
+ if(P.length<=1)return P;
+ const cross=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
+ const lower=[],upper=[];
+ for(const p of P){while(lower.length>=2&&cross(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p);}
+ for(let i=P.length-1;i>=0;i--){const p=P[i];while(upper.length>=2&&cross(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p);}
+ lower.pop();upper.pop();return lower.concat(upper);
+}
+function pointInPolygon(p,poly){
+ let inside=false;
+ for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+  const a=poly[i],b=poly[j];
+  if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}
+ return inside;
+}
+function distToSegment(p,a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+ let t=len2?((p.x-a.x)*dx+(p.y-a.y)*dy)/len2:0;t=Math.min(1,Math.max(0,t));
+ return Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
+}
+/* Signed stability margin: + inside support polygon (distance to nearest edge),
+   - outside. Degenerate support (<3 hull points): -distance to segment/point. */
+function supportMargin(p,feet){
+ if(!feet.length)return -Infinity;
+ const hull=convexHull(feet);
+ if(hull.length===1)return -Math.hypot(p.x-hull[0].x,p.y-hull[0].y);
+ if(hull.length===2)return -distToSegment(p,hull[0],hull[1]);
+ let d=Infinity;
+ for(let i=0;i<hull.length;i++)d=Math.min(d,distToSegment(p,hull[i],hull[(i+1)%hull.length]));
+ return pointInPolygon(p,hull)?d:-d;
+}
+/* ZMP, linear inverted pendulum: p = x_com - (z_com/g) * xdd_com (per axis). */
+function zmpLIPM(com,acc,comH){const h=comH==null?BODY.comH:comH;
+ return{x:com.x-(h/G)*acc.x,y:com.y-(h/G)*acc.y};}
+/* General multi-mass ZMP on flat ground:
+   p_x = sum m_i((g+zdd_i)x_i - z_i xdd_i) / sum m_i(g+zdd_i)  (same for y) */
+function zmpMulti(masses){
+ let numX=0,numY=0,den=0;
+ for(const m of masses){const w=m.m*(G+(m.az||0));den+=w;
+  numX+=m.m*((G+(m.az||0))*m.x-m.z*(m.ax||0));
+  numY+=m.m*((G+(m.az||0))*m.y-m.z*(m.ay||0));}
+ return{x:numX/den,y:numY/den};
+}
+/* ---- CPG: coupled Hopf oscillators, phase-locking to gait offsets ---- */
+function createCPG(gaitKey,opts){
+ opts=opts||{};const g=GAITS[gaitKey];
+ return{gait:gaitKey,n:g.legs,freq:opts.freq==null?1:opts.freq,K:opts.K==null?8:opts.K,
+  alpha:opts.alpha==null?20:opts.alpha,mu:1,
+  phi:g.offsets.map(o=>2*Math.PI*o),
+  r:g.offsets.map(()=>1),t:0};
+}
+function createCPG2(gaitKey,opts){ /* perturb array handled cleanly */
+ opts=opts||{};const g=GAITS[gaitKey];
+ const c=createCPG(gaitKey,{freq:opts.freq,K:opts.K,alpha:opts.alpha});
+ if(opts.perturb)c.phi=g.offsets.map((o,i)=>2*Math.PI*o+(opts.perturb[i]||0));
+ if(opts.phi)c.phi=opts.phi.slice();
+ if(opts.r)c.r=opts.r.slice();
+ return c;
+}
+function cpgDeriv(c,phi,r){
+ const g=GAITS[c.gait],dphi=new Array(c.n),dr=new Array(c.n);
+ for(let i=0;i<c.n;i++){
+  let coup=0;
+  for(let j=0;j<c.n;j++){if(j===i)continue;
+   const delta=2*Math.PI*(g.offsets[j]-g.offsets[i]);
+   coup+=Math.sin(phi[j]-phi[i]-delta);}
+  dphi[i]=2*Math.PI*c.freq+c.K*coup;
+  dr[i]=c.alpha*(c.mu-r[i]*r[i])*r[i];
+ }
+ return{dphi,dr};
+}
+function stepCPG(c,dt){ /* RK4 */
+ const add=(a,b,s)=>a.map((v,i)=>v+s*b[i]);
+ const k1=cpgDeriv(c,c.phi,c.r);
+ const k2=cpgDeriv(c,add(c.phi,k1.dphi,dt/2),add(c.r,k1.dr,dt/2));
+ const k3=cpgDeriv(c,add(c.phi,k2.dphi,dt/2),add(c.r,k2.dr,dt/2));
+ const k4=cpgDeriv(c,add(c.phi,k3.dphi,dt),add(c.r,k3.dr,dt));
+ for(let i=0;i<c.n;i++){
+  c.phi[i]+=dt/6*(k1.dphi[i]+2*k2.dphi[i]+2*k3.dphi[i]+k4.dphi[i]);
+  c.r[i]+=dt/6*(k1.dr[i]+2*k2.dr[i]+2*k3.dr[i]+k4.dr[i]);
+ }
+ c.t+=dt;return c;
+}
+function phaseError(c){ /* RMS deviation from target relative phases (rad) */
+ const g=GAITS[c.gait];let s=0,cnt=0;
+ for(let i=0;i<c.n;i++)for(let j=0;j<c.n;j++){if(i===j)continue;
+  let e=(c.phi[j]-c.phi[i])-2*Math.PI*(g.offsets[j]-g.offsets[i]);
+  e=Math.atan2(Math.sin(e),Math.cos(e));s+=e*e;cnt++;}
+ return Math.sqrt(s/cnt);
+}
+/* ---- gait kinematics / stability sampling ---- */
+function legStates(gaitKey,phase,params){
+ const g=GAITS[gaitKey],hips=hipPositions(g.legs);
+ return g.offsets.map((off,i)=>{
+  const p=frac(phase+off);
+  const ft=footTrajectory(p,params.duty,params.stride,params.height);
+  return{i,name:g.names[i],phase:p,stance:ft.stance,hip:hips[i],
+   foot:{x:hips[i].x+ft.x,y:hips[i].y,z:ft.z},rel:ft};
+ });
+}
+function comPosition(gaitKey,phase,params){
+ /* Lateral weight shift: CoM sways sideways toward the stance-foot
+    centroid's y by `sway` fraction (fore-aft CoM stays centred; forward
+    progression is carried by the stance feet sweeping back). Feet are
+    weighted by sin^2(pi*s) over their stance interval so the centroid —
+    and hence CoM position/acceleration — stays continuous across
+    touchdown/liftoff instead of jumping. */
+ const legs=legStates(gaitKey,phase,params);
+ let wSum=0,cy=0;
+ for(const l of legs){
+  if(!l.stance)continue;
+  const w=Math.pow(Math.sin(Math.PI*(l.phase/params.duty)),2);
+  wSum+=w;cy+=w*l.foot.y;
+ }
+ if(wSum<1e-9)return{x:0,y:0};
+ return{x:0,y:params.sway*cy/wSum};
+}
+function stabilityAt(gaitKey,phase,params){
+ const legs=legStates(gaitKey,phase,params);
+ const feet=legs.filter(l=>l.stance).map(l=>({x:l.foot.x,y:l.foot.y}));
+ const com=comPosition(gaitKey,phase,params);
+ /* CoM acceleration by central difference over phase (dt = dPhase/freq) */
+ const eps=0.002,dt=eps/params.freq;
+ const cp=comPosition(gaitKey,phase+eps,params),cm=comPosition(gaitKey,phase-eps,params);
+ const acc={x:(cp.x-2*com.x+cm.x)/(dt*dt),y:(cp.y-2*com.y+cm.y)/(dt*dt)};
+ /* cap: centroid jumps at touchdown are not physical CoM acceleration;
+    clamp to +-g as a labelled teaching-model safeguard */
+ const cap=G;acc.x=Math.max(-cap,Math.min(cap,acc.x));acc.y=Math.max(-cap,Math.min(cap,acc.y));
+ const zmp=zmpLIPM(com,acc);
+ /* flight phase (no feet down): no support polygon at all; report a fixed
+    negative sentinel margin so cycle statistics stay finite */
+ const margin=feet.length?supportMargin(zmp,feet):-0.5;
+ return{legs,feet,com,zmp,acc,margin,stanceCount:feet.length};
+}
+function gaitStability(gaitKey,params,samples){
+ samples=samples||240;let min=Infinity,sum=0,stable=0;const margins=[];
+ for(let s=0;s<samples;s++){
+  const st=stabilityAt(gaitKey,s/samples,params);
+  margins.push(st.margin);min=Math.min(min,st.margin);sum+=st.margin;
+  if(st.margin>0)stable++;
+ }
+ return{min,mean:sum/samples,stableFrac:stable/samples,margins};
+}
+const DEFAULTS={duty:0.75,stride:0.3,height:0.08,sway:0.3,freq:0.6};
+
+/* ============ UI ============ */
+const $=id=>document.getElementById(id);
+const state={gait:"walk",params:Object.assign({},DEFAULTS),K:8,playing:true,
+ cpg:createCPG2("walk",{freq:1,K:8}),phase:0};
+function readControls(){
+ state.gait=$("selGait").value;
+ state.params.freq=parseFloat($("rngFreq").value);
+ state.params.stride=parseFloat($("rngStride").value);
+ state.params.height=parseFloat($("rngHeight").value);
+ state.params.duty=parseFloat($("rngDuty").value);
+ state.params.sway=parseFloat($("rngSway").value);
+ state.K=parseFloat($("rngK").value);
+ $("vFreq").textContent=state.params.freq.toFixed(2)+" Hz";
+ $("vStride").textContent=state.params.stride.toFixed(2)+" m";
+ $("vHeight").textContent=state.params.height.toFixed(3)+" m";
+ $("vDuty").textContent=state.params.duty.toFixed(2);
+ $("vSway").textContent=state.params.sway.toFixed(2);
+ $("vK").textContent=state.K.toFixed(1);
+ state.cpg.freq=state.params.freq;state.cpg.K=state.K;
+}
+function resetCPG(perturb){
+ state.cpg=createCPG2(state.gait,{freq:state.params.freq,K:state.K,
+  perturb:perturb?GAITS[state.gait].offsets.map((_,i)=>Math.sin(i*2.7+1.3)*1.6):null});
+ state.phase=0;
+}
+function ctx2d(id){const c=$(id);if(!c||!c.getContext)return null;
+ try{return c.getContext("2d");}catch(e){return null;}}
+function draw(){
+ readControls();
+ const st=stabilityAt(state.gait,state.phase,state.params);
+ const cyc=gaitStability(state.gait,state.params,240);
+ /* stats */
+ const mEl=$("stMargin");mEl.textContent=(st.margin*100).toFixed(1)+" cm";
+ mEl.className="v "+(st.margin>0.02?"good":st.margin>0?"warn":"bad");
+ $("stFeet").textContent=st.stanceCount+" / "+GAITS[state.gait].legs;
+ const vEl=$("stVerdict");
+ vEl.textContent=st.stanceCount<3?"動態穩定（靜態不通過）":st.margin>0?"靜態穩定":"ZMP 出界";
+ vEl.className="v "+(st.stanceCount>=3&&st.margin>0?"good":"warn");
+ $("stMinMargin").textContent=(cyc.min*100).toFixed(1)+" cm";
+ $("stStableFrac").textContent=(cyc.stableFrac*100).toFixed(0)+"%";
+ $("stPhaseErr").textContent=phaseError(state.cpg).toFixed(3)+" rad";
+ /* leg table */
+ const tb=$("tblLegs").querySelector("tbody");tb.innerHTML="";
+ for(const l of st.legs){
+  const ik=ik2(l.rel.x,l.rel.z-BODY.comH);
+  const tr=document.createElement("tr");
+  tr.innerHTML="<td>"+l.name+"</td><td>"+l.phase.toFixed(2)+"</td><td>"+
+   (l.stance?"支撐":"擺動")+"</td><td>"+(ik.hip*180/Math.PI).toFixed(1)+
+   "</td><td>"+(ik.knee*180/Math.PI).toFixed(1)+"</td><td>"+l.rel.z.toFixed(3)+"</td>";
+  tb.appendChild(tr);
+ }
+ drawTop(st);drawSide(st);drawPhase(cyc);
+}
+function drawTop(st){
+ const ctx=ctx2d("cvTop");if(!ctx)return;
+ const W=720,H=520,cx=W/2,cy=H/2,sc=620; /* px per metre */
+ const X=x=>cx+x*sc,Y=y=>cy-y*sc;
+ ctx.clearRect(0,0,W,H);
+ ctx.strokeStyle="#1e2635";ctx.lineWidth=1;
+ for(let gx=-0.5;gx<=0.51;gx+=0.1){ctx.beginPath();ctx.moveTo(X(gx),20);ctx.lineTo(X(gx),H-20);ctx.stroke();}
+ for(let gy=-0.35;gy<=0.36;gy+=0.1){ctx.beginPath();ctx.moveTo(20,Y(gy));ctx.lineTo(W-20,Y(gy));ctx.stroke();}
+ /* support polygon */
+ const hull=convexHull(st.feet);
+ if(hull.length>=3){ctx.beginPath();hull.forEach((p,i)=>i?ctx.lineTo(X(p.x),Y(p.y)):ctx.moveTo(X(p.x),Y(p.y)));
+  ctx.closePath();ctx.fillStyle="rgba(240,136,62,.18)";ctx.fill();
+  ctx.strokeStyle="#f0883e";ctx.lineWidth=2;ctx.stroke();}
+ else if(hull.length===2){ctx.beginPath();ctx.moveTo(X(hull[0].x),Y(hull[0].y));
+  ctx.lineTo(X(hull[1].x),Y(hull[1].y));ctx.strokeStyle="#f0883e";ctx.lineWidth=3;ctx.stroke();}
+ /* body */
+ const hips=hipPositions(GAITS[state.gait].legs);
+ ctx.strokeStyle="#9aa7b8";ctx.lineWidth=2;
+ ctx.strokeRect(X(-BODY.halfLen-0.06),Y(BODY.halfWid+0.05),(BODY.halfLen*2+0.12)*sc,(BODY.halfWid*2+0.1)*sc);
+ ctx.fillStyle="#9aa7b8";ctx.font="13px system-ui";ctx.fillText("前 →",X(BODY.halfLen+0.02),Y(0)+4);
+ /* legs + feet */
+ for(const l of st.legs){
+  ctx.strokeStyle=l.stance?"#3fb950":"#f0883e";ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(X(l.hip.x),Y(l.hip.y));ctx.lineTo(X(l.foot.x),Y(l.foot.y));ctx.stroke();
+  ctx.beginPath();ctx.arc(X(l.foot.x),Y(l.foot.y),l.stance?9:7,0,7);
+  ctx.fillStyle=l.stance?"#3fb950":"rgba(240,136,62,.55)";ctx.fill();
+  ctx.fillStyle="#e6edf3";ctx.font="12px system-ui";
+  ctx.fillText(l.name.split(" ")[0],X(l.foot.x)+11,Y(l.foot.y)+4);
+ }
+ /* CoM + ZMP */
+ ctx.beginPath();ctx.arc(X(st.com.x),Y(st.com.y),7,0,7);ctx.fillStyle="#58a6ff";ctx.fill();
+ ctx.strokeStyle="#f85149";ctx.lineWidth=3;
+ const zx=X(st.zmp.x),zy=Y(st.zmp.y);
+ ctx.beginPath();ctx.moveTo(zx-11,zy);ctx.lineTo(zx+11,zy);ctx.moveTo(zx,zy-11);ctx.lineTo(zx,zy+11);ctx.stroke();
+ ctx.fillStyle="#f85149";ctx.font="bold 13px system-ui";ctx.fillText("ZMP",zx+14,zy-8);
+}
+function drawSide(st){
+ const ctx=ctx2d("cvSide");if(!ctx)return;
+ const W=720,H=420,groundY=H-60,sc=430,cx=W/2;
+ const X=x=>cx+x*sc,Y=z=>groundY-z*sc;
+ ctx.clearRect(0,0,W,H);
+ ctx.strokeStyle="#3d4759";ctx.lineWidth=2;
+ ctx.beginPath();ctx.moveTo(10,groundY);ctx.lineTo(W-10,groundY);ctx.stroke();
+ ctx.strokeStyle="#222b3a";ctx.lineWidth=1;
+ for(let gx=-0.8;gx<0.81;gx+=0.1){ctx.beginPath();ctx.moveTo(X(gx),groundY);ctx.lineTo(X(gx)-8,groundY+10);ctx.stroke();}
+ /* foot trajectory loop (relative to front-left / left hip) */
+ const hip0=st.legs[0].hip;
+ ctx.strokeStyle="rgba(63,182,168,.65)";ctx.lineWidth=2;ctx.beginPath();
+ for(let s=0;s<=100;s++){const ft=footTrajectory(s/100,state.params.duty,state.params.stride,state.params.height);
+  const px=X(hip0.x+ft.x),py=Y(ft.z);s?ctx.lineTo(px,py):ctx.moveTo(px,py);}
+ ctx.stroke();
+ /* body */
+ ctx.fillStyle="#1c2330";ctx.strokeStyle="#9aa7b8";ctx.lineWidth=2;
+ const bw=(BODY.halfLen*2+0.16)*sc;
+ ctx.beginPath();ctx.rect(cx-bw/2,Y(BODY.comH+0.09),bw,0.18*sc);ctx.fill();ctx.stroke();
+ ctx.beginPath();ctx.arc(X(st.com.x),Y(BODY.comH),6,0,7);ctx.fillStyle="#58a6ff";ctx.fill();
+ /* legs (near side solid, far side faint) */
+ for(const l of st.legs){
+  const near=l.hip.y>=0;
+  const ik=ik2(l.rel.x,l.rel.z-BODY.comH);
+  ctx.strokeStyle=near?(l.stance?"#3fb950":"#f0883e"):"rgba(154,167,184,.35)";
+  ctx.lineWidth=near?5:3;ctx.lineCap="round";
+  ctx.beginPath();ctx.moveTo(X(l.hip.x),Y(BODY.comH));
+  ctx.lineTo(X(l.hip.x+ik.kneePos.x),Y(BODY.comH+ik.kneePos.z));
+  ctx.lineTo(X(l.foot.x),Y(l.foot.z));ctx.stroke();
+  ctx.beginPath();ctx.arc(X(l.foot.x),Y(l.foot.z),5,0,7);
+  ctx.fillStyle=near?"#e6edf3":"rgba(154,167,184,.5)";ctx.fill();
+ }
+ ctx.fillStyle="#9aa7b8";ctx.font="13px system-ui";
+ ctx.fillText("足端軌跡（青）· 側視示意，遠側腿淡化",14,22);
+}
+function drawPhase(cyc){
+ const ctx=ctx2d("cvPhase");if(!ctx)return;
+ const W=720,H=380,g=GAITS[state.gait];
+ ctx.clearRect(0,0,W,H);
+ const x0=86,x1=W-24,rowH=26;
+ ctx.font="12px system-ui";
+ g.names.forEach((nm,i)=>{
+  const y=18+i*rowH;
+  ctx.fillStyle="#9aa7b8";ctx.fillText(nm,8,y+16);
+  ctx.fillStyle="#141a24";ctx.fillRect(x0,y,x1-x0,18);
+  /* stance intervals (wrap-aware) */
+  ctx.fillStyle="#3fb950";
+  const start=frac(1-g.offsets[i]); /* phase where this leg touches down */
+  const drawSeg=(a,b)=>ctx.fillRect(x0+a*(x1-x0),y,Math.max(2,(b-a)*(x1-x0)),18);
+  const end=start+state.params.duty;
+  if(end<=1)drawSeg(start,end);else{drawSeg(start,1);drawSeg(0,end-1);}
+ });
+ /* current phase cursor */
+ const px=x0+frac(state.phase)*(x1-x0);
+ ctx.strokeStyle="#f0883e";ctx.lineWidth=2;
+ ctx.beginPath();ctx.moveTo(px,12);ctx.lineTo(px,18+g.legs*rowH);ctx.stroke();
+ /* margin curve */
+ const my0=18+g.legs*rowH+26,my1=H-34;
+ let lo=Math.min(0,...cyc.margins),hi=Math.max(0.02,...cyc.margins);
+ const Ym=v=>my1-(v-lo)/(hi-lo)*(my1-my0);
+ ctx.strokeStyle="#f85149";ctx.lineWidth=1;
+ ctx.beginPath();ctx.moveTo(x0,Ym(0));ctx.lineTo(x1,Ym(0));ctx.stroke();
+ ctx.strokeStyle="#3fb6a8";ctx.lineWidth=2;ctx.beginPath();
+ cyc.margins.forEach((m,i)=>{const x=x0+i/(cyc.margins.length-1)*(x1-x0);
+  i?ctx.lineTo(x,Ym(m)):ctx.moveTo(x,Ym(m));});
+ ctx.stroke();
+ ctx.fillStyle="#9aa7b8";
+ ctx.fillText("裕度 (m)  max "+hi.toFixed(3)+" / min "+lo.toFixed(3),x0,my0-6);
+ ctx.fillText("相位 0 → 1",x1-64,H-10);
+}
+function advance(dt){
+ /* CPG drives the phase: mean oscillator phase / 2π */
+ const sub=Math.max(1,Math.round(dt/0.002));
+ for(let s=0;s<sub;s++)stepCPG(state.cpg,dt/sub);
+ state.phase=frac(state.cpg.phi[0]/(2*Math.PI)-GAITS[state.gait].offsets[0]);
+}
+let lastTs=null;
+function loop(ts){
+ if(state.playing){
+  if(lastTs!=null)advance(Math.min(0.05,(ts-lastTs)/1000));
+  draw();
+ }
+ lastTs=ts;
+ if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+}
+function bind(){
+ $("selGait").addEventListener("change",()=>{
+  state.gait=$("selGait").value;
+  $("rngDuty").value=GAITS[state.gait].duty;
+  resetCPG(false);draw();
+ });
+ ["rngFreq","rngStride","rngHeight","rngDuty","rngSway","rngK"].forEach(id=>
+  $(id).addEventListener("input",draw));
+ $("btnPlay").addEventListener("click",()=>{
+  state.playing=!state.playing;
+  $("btnPlay").textContent=state.playing?"⏸ 暫停":"▶ 播放";draw();
+ });
+ $("btnStep").addEventListener("click",()=>{advance(0.1);draw();});
+ $("btnPerturb").addEventListener("click",()=>{resetCPG(true);draw();});
+ $("btnReset").addEventListener("click",()=>{resetCPG(false);draw();});
+}
+bind();draw();
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+window.__app={GAITS,BODY,L1,L2,G,DEFAULTS,hipPositions,footTrajectory,ik2,fk2,
+ convexHull,pointInPolygon,distToSegment,supportMargin,zmpLIPM,zmpMulti,
+ createCPG:createCPG2,stepCPG,phaseError,legStates,comPosition,stabilityAt,
+ gaitStability,frac,state,advance,draw};
+</script>
+</body>
+</html>
